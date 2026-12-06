@@ -31,12 +31,11 @@ def trim_mia_scores(
     if trim_direction == "none":
         return mia_scores.mean(axis=1)
 
+    # Round instead of truncating (e.g. int((1 - 0.9) * 10) == 0), and keep at least one sample
+    num_kept = max(1, round((1 - trim_ratio) * mia_scores.shape[1]))
+
     if trim_direction == "top":
-        return get_bottomk(
-            mia_scores, int((1 - trim_ratio) * mia_scores.shape[1])
-        ).mean(axis=1)
+        return get_bottomk(mia_scores, num_kept).mean(axis=1)
 
     if trim_direction == "bottom":
-        return get_topk(mia_scores, int((1 - trim_ratio) * mia_scores.shape[1])).mean(
-            axis=1
-        )
+        return get_topk(mia_scores, num_kept).mean(axis=1)

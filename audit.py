@@ -307,7 +307,8 @@ def audit_models_range(
                     roc_auc = auc(fpr, tpr)
                     if roc_auc > max_auc:
                         max_auc = roc_auc
-                        trim_ratio = k / sample_size
+                        # Keeping the bottom k samples means trimming the top (1 - k / n)
+                        trim_ratio = 1 - k / sample_size
                         trim_direction = "top"
 
                     fpr, tpr, _ = roc_curve(
@@ -326,15 +327,16 @@ def audit_models_range(
 
         target_memberships = all_memberships[:, target_model_idx]
 
-        mia_score_list.append(
-            trim_mia_scores(
-                mia_scores.copy().reshape(-1, sample_size), trim_ratio, trim_direction
-            )
+        range_mia_scores = trim_mia_scores(
+            mia_scores.copy().reshape(-1, sample_size), trim_ratio, trim_direction
         )
-        membership_list.append(target_memberships.copy().reshape(-1, sample_size)[:, 0])
+        range_memberships = target_memberships.copy().reshape(-1, sample_size)[:, 0]
+        mia_score_list.append(range_mia_scores)
+        membership_list.append(range_memberships)
 
+        # Report the range-level results (aggregated scores), not the per-sample ones
         _ = get_audit_results(
-            report_dir, target_model_idx, mia_scores, target_memberships, logger
+            report_dir, target_model_idx, range_mia_scores, range_memberships, logger
         )
 
         logger.info(
