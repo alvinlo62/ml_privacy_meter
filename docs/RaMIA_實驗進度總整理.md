@@ -313,7 +313,9 @@ Privacy Meter 原本的 RaMIA 評估有三個問題，已修正在 `audit.py` �
 
 ## 6. 程式與檔案位置
 
-> ⚠️ 目前**所有實驗程式都還沒 commit**。模型與結果檔很大，沒有放進 git，需要的話向我拿，或用下面的指令重新產生。
+> 程式與文件都在 fork 的 `ramia-heuristic` 分支：https://github.com/alvinlo62/ml_privacy_meter/tree/ramia-heuristic
+> 用 AI 接手時，請先讀 `experiments/heuristic/AGENTS.md`，內容包括環境、資料準備、程式介面與硬性規則。
+> ⚠️ 模型、資料與結果檔很大，沒有放進 git，需要的話向我拿，或照 `AGENTS.md` 第 3 節重新產生。
 
 ### 6.1 程式（`experiments/heuristic/`）
 
