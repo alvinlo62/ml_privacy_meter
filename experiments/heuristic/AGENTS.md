@@ -9,14 +9,16 @@
 
 研究問題：在 RaMIA（Range Membership Inference Attack）中，在**相同的目標模型查詢次數 B** 下，能否用比論文「隨機抽樣＋RMIA＋截尾平均」更好的方式，在一個「範圍」內挑查詢點或組合分數，以分辨 IN／OUT 範圍。
 
-到目前為止，所有方向都沒有贏過論文方法，包括：
+以下方向都沒有贏過論文方法：
 
 - 啟發式搜尋
 - 換分數
 - 多項目標函數
 - 鄰域平均
 
-瓶頸是單次查詢的雜訊。新實驗的目標，是在同一套評估流程下嘗試新方向。
+瓶頸是單次查詢的雜訊。唯一有起色的是**步驟 D：增加參考模型**。每張圖的 OUT 參考模型從 3 個增加到 6 個後，「隨機抽樣＋phi」逼近論文方法，在一種條件下小幅反超，但還不穩定。
+
+新實驗的目標，是在同一套評估流程下嘗試新方向。
 
 ---
 
@@ -43,7 +45,8 @@
 | `data/cifar10_population.pkl` | 母體資料（10k 測試集） |
 | `demo_cifar10/models/` | 8 個無資料增強的 WRN-28-2：`model_0.pkl` … `model_7.pkl`、`models_metadata.json`、`memberships.npy` |
 | `demo_cifar10_aug/models/` | 8 個有資料增強的模型，同樣三種檔案，**使用相同的訓練切分** |
-| `demo_cifar10*/heuristic/tune_large_best.json`、`tune_small_best.json` | 調好的搜尋超參數。步驟 B、C 需要 |
+| `demo_cifar10*/heuristic/tune_large_best.json`、`tune_small_best.json` | 調好的搜尋超參數。步驟 B、C、D 需要 |
+| `demo_cifar10_r14/`、`demo_cifar10_aug_r14/`（選用，步驟 D） | 14 個模型的 `models_metadata.json`、`memberships.npy`，以及模型 8–13 的 `.pkl`。模型 0–7 的路徑直接指向 `demo_cifar10*/models/`，所以這兩組資料夾都要有。可用 `sh train_r14.sh` 重新產生 |
 
 **取得方式（擇一）**
 
@@ -202,7 +205,14 @@ tu_src, tu_in, tu_low, tu_high = make_ranges(memberships[paired], ev_src, n_per_
 | 步驟 B 最佳 | 0.582 | 0.650 | 0.578 | 0.612 |
 | 步驟 C 最佳 | 0.578 | 0.650 | 0.586 | 0.610 |
 
-詳細表格：`demo_cifar10/heuristic/e5_summary.md`、`e6_summary.md`、`e7_summary.md`（需要先取得結果檔）。
+**步驟 D**：使用 `*_r14` 的模型，每張圖 6 個 OUT 參考模型。B1 也會隨參考模型數量改變，比較時要用同一個 k 的 B1。
+
+| 方法（k = 6） | 無增強・大 | 無增強・小 | 有增強・大 | 有增強・小 |
+|---|---|---|---|---|
+| B1 論文方法 | 0.587 | 0.668 | 0.595 | 0.632 |
+| 隨機＋phi | 0.591 | 0.663 | 0.592 | 0.625 |
+
+詳細表格：`demo_cifar10/heuristic/e5_summary.md`、`e6_summary.md`、`e7_summary.md`、`demo_cifar10_r14/heuristic/e8_summary.md`（需要先取得結果檔）。
 
 ---
 
@@ -218,6 +228,8 @@ tu_src, tu_in, tu_low, tu_high = make_ranges(memberships[paired], ev_src, n_per_
 | `e5_signals.py` | 步驟 A：比較多種分數 |
 | `e6_objective.py` | 步驟 B：phi − λσ 目標函數；`PhiLCBObjective`、`readout_metrics`、`tune_score` |
 | `e7_neighborhood.py` | 步驟 C：鄰域平均；`NeighborhoodObjective` |
+| `e8_refs.py` | 步驟 D：用前 k 對參考模型（k 個 OUT 參考模型）重跑 B1 與 phi 目標函數 |
+| `train_r14.sh`、`run_e8.sh` | 步驟 D：訓練模型 8–13、跑 4 種條件 |
 | `*_summarize.py`、`summarize.py` | 整理表格與圖 |
 | `train_extra_models.py` | 追加模型對、資料增強組 |
 | `slide_figures.py` | 期中簡報圖 |
