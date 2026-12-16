@@ -90,6 +90,13 @@ def main():
             keep = np.zeros(n, dtype=bool)
             keep[np.random.permutation(n)[: n // 2]] = True
             splits += [keep, ~keep]
+    # Resume: skip splits that are already trained (same command after an interruption, same seed)
+    if memberships is not None and not args.splits_from:
+        done = {m.astype(bool).tobytes() for m in memberships}
+        kept = [s for s in splits if s.tobytes() not in done]
+        if len(kept) < len(splits):
+            logger.info(f"resume: {len(splits) - len(kept)} splits already trained, skipped")
+        splits = kept
     for in_mask in splits:
         idx = len(meta)
         start = time.time()

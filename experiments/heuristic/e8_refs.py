@@ -30,8 +30,11 @@ import os
 import time
 
 import numpy as np
+import torch
 
-from common import RangeObjective, RangeSpec, RMIAScorer, ROOT, load_cifar, load_models, true_class_probs
+from common import (
+    RangeObjective, RangeSpec, RMIAScorer, ROOT, apply_transform, load_cifar, load_models, true_class_probs,
+)
 from e5_signals import metrics, model_logits, per_model_stats
 from e6_objective import PhiLCBObjective, readout_metrics, tune_score
 from run_search import make_ranges, run_strategy
@@ -39,6 +42,47 @@ from run_search import make_ranges, run_strategy
 LEVELS = (3, 4, 6)
 FULL_METHODS = ("random", "sim_anneal", "genetic")
 LAMBDAS = (0.0, 0.5, 1.0)
+
+
+def out_ref_stats(ref_models, out_mask, x, y):
+    """Run each reference model only on the queries it is OUT for (the IN ones are never used).
+
+    ref_models [R], out_mask [n, R] bool, x [n, 3, 32, 32] on device, y [n] numpy.
+    Returns p [n, R] (0 where IN) and phi [n, R] (NaN where IN). Halves the reference compute,
+    since each model of a complementary pair is OUT for half of the images.
+    """
+    n, r = out_mask.shape
+    p, phi = np.zeros((n, r)), np.full((n, r), np.nan)
+    for j, model in enumerate(ref_models):
+        idx = np.flatnonzero(out_mask[:, j])
+        if len(idx):
+            st = per_model_stats(model_logits([model], x[idx]), y[idx])
+            p[idx, j], phi[idx, j] = st["p"][:, 0], st["phi"][:, 0]
+    return p, phi
+
+
+class FastPhiObjective(PhiLCBObjective):
+    """PhiLCBObjective that queries reference models only where they are OUT (same values)."""
+
+    def terms(self, u):
+        theta = torch.tensor(self.theta(u), dtype=torch.float32, device=self.device)
+        x = apply_transform(self.images, theta)
+        y = self.labels.cpu().numpy()
+        self.target_queries += len(u)
+        phi_t = per_model_stats(model_logits(self.models[:1], x), y)["phi"][:, 0]
+        _, phi = out_ref_stats(self.models[1:], self.out_mask, x, y)
+        return phi_t - np.nanmean(phi, 1), np.nanstd(phi, 1, ddof=1)
+
+
+class FastRMIAScorer(RMIAScorer):
+    """RMIAScorer that queries reference models only where they are OUT (same scores)."""
+
+    def score(self, images, labels, src_idx):
+        self.target_queries += len(images)
+        p_t = true_class_probs([self.models[self.target]], images, labels)[:, 0]
+        p, _ = out_ref_stats([self.models[r] for r in self.refs], self.ref_mask(src_idx), images,
+                             labels.cpu().numpy())
+        return self.score_probs(np.column_stack([p_t, p]), src_idx)
 
 
 def point_metrics(models, scored, refs, memberships, rmia, images, labels, src, is_in, device):
@@ -68,6 +112,8 @@ def main():
     parser.add_argument("--full_levels", type=int, nargs="+", default=[6],
                         help="Levels that run every search method; the others run random search only.")
     parser.add_argument("--lambdas", type=float, nargs="+", default=list(LAMBDAS))
+    parser.add_argument("--fast", action="store_true",
+                        help="Query reference models only where they are OUT (same results, about 2x faster).")
     parser.add_argument("--out", required=True)
     args = parser.parse_args()
 
@@ -103,8 +149,9 @@ def main():
         for level in args.levels:
             refs = [m for pair in pairs[:level] for m in pair]
             res = {"refs": refs}
-            tgt = RMIAScorer(models, memberships, target, refs, pop_probs)
-            pseudo = RMIAScorer(models, memberships, paired, refs, pop_probs)
+            Scorer, Objective = (FastRMIAScorer, FastPhiObjective) if args.fast else (RMIAScorer, PhiLCBObjective)
+            tgt = Scorer(models, memberships, target, refs, pop_probs)
+            pseudo = Scorer(models, memberships, paired, refs, pop_probs)
             res["offline_a"] = pseudo.tune_offline_a(dev(images, tu_src), dev(labels, tu_src), tu_src, tu_in)
             tgt.set_offline_a(res["offline_a"])
             res["point"] = point_metrics(models, target, refs, memberships, tgt, images, labels, ev_src, ev_in, device)
@@ -119,14 +166,14 @@ def main():
             res["B1_random_rmia"] = readout_metrics(b1_ev, b1_tu, ev_in, tu_in)
 
             # ---- phi objective, scale c as in step B
-            probe = PhiLCBObjective(models, paired, refs, memberships, spec, dev(images, tu_src),
+            probe = Objective(models, paired, refs, memberships, spec, dev(images, tu_src),
                                     dev(labels, tu_src), tu_src, tu_low, tu_high, device)
             d, _ = probe.terms(np.random.default_rng(seed).uniform(size=(len(tu_src), 4)))
             scale = float(b1_tu.std() / d.std())
             res["scale"] = scale
 
             def objective(lam, scored, src, lo, hi):
-                return PhiLCBObjective(models, scored, refs, memberships, spec, dev(images, src),
+                return Objective(models, scored, refs, memberships, spec, dev(images, src),
                                        dev(labels, src), src, lo, hi, device, lam, scale)
 
             methods = FULL_METHODS if level in args.full_levels else ("random",)
