@@ -16,7 +16,7 @@
 - 多項目標函數
 - 鄰域平均
 
-瓶頸是單次查詢的雜訊。唯一有起色的是**步驟 D：增加參考模型**。每張圖的 OUT 參考模型從 3 個增加到 6 個後，「隨機抽樣＋phi」逼近論文方法，在一種條件下小幅反超，但還不穩定。
+瓶頸是單次查詢的雜訊。唯一有起色的是**步驟 D：增加參考模型**。每張圖的 OUT 參考模型從 3 個加到 12 個後：無增強時「隨機抽樣＋phi」在兩種範圍都小贏論文方法（每個 seed 都贏）；有增強時 6 個之後就不再進步，仍略輸。
 
 新實驗的目標，是在同一套評估流程下嘗試新方向。
 
@@ -47,6 +47,7 @@
 | `demo_cifar10_aug/models/` | 8 個有資料增強的模型，同樣三種檔案，**使用相同的訓練切分** |
 | `demo_cifar10*/heuristic/tune_large_best.json`、`tune_small_best.json` | 調好的搜尋超參數。步驟 B、C、D 需要 |
 | `demo_cifar10_r14/`、`demo_cifar10_aug_r14/`（選用，步驟 D） | 14 個模型的 `models_metadata.json`、`memberships.npy`，以及模型 8–13 的 `.pkl`。模型 0–7 的路徑直接指向 `demo_cifar10*/models/`，所以這兩組資料夾都要有。可用 `sh train_r14.sh` 重新產生 |
+| `demo_cifar10_r26/`、`demo_cifar10_aug_r26/`（選用，k = 9、12） | 26 個模型的 metadata、memberships，以及模型 14–25 的 `.pkl`。模型 0–13 指向上面兩組資料夾，所以 `demo_cifar10*/` 和 `*_r14/` 都要有。可用 `sh train_r26.sh` 重新產生（seed 2028） |
 
 **取得方式（擇一）**
 
@@ -212,7 +213,12 @@ tu_src, tu_in, tu_low, tu_high = make_ranges(memberships[paired], ev_src, n_per_
 | B1 論文方法 | 0.587 | 0.668 | 0.595 | 0.632 |
 | 隨機＋phi | 0.591 | 0.663 | 0.592 | 0.625 |
 
-詳細表格：`demo_cifar10/heuristic/e5_summary.md`、`e6_summary.md`、`e7_summary.md`、`demo_cifar10_r14/heuristic/e8_summary.md`（需要先取得結果檔）。
+| 方法（k = 12，`*_r26`） | 無增強・大 | 無增強・小 | 有增強・大 | 有增強・小 |
+|---|---|---|---|---|
+| B1 論文方法 | 0.588 | 0.673 | 0.600 | 0.638 |
+| 隨機＋phi | 0.596 | 0.677 | 0.597 | 0.627 |
+
+詳細表格：`demo_cifar10/heuristic/e5_summary.md`、`e6_summary.md`、`e7_summary.md`、`demo_cifar10_r14/heuristic/e8_summary.md`、`demo_cifar10_r26/heuristic/e8_refs_table.md`（需要先取得結果檔）。
 
 ---
 
@@ -230,6 +236,7 @@ tu_src, tu_in, tu_low, tu_high = make_ranges(memberships[paired], ev_src, n_per_
 | `e7_neighborhood.py` | 步驟 C：鄰域平均；`NeighborhoodObjective` |
 | `e8_refs.py` | 步驟 D：用前 k 對參考模型（k 個 OUT 參考模型）重跑 B1 與 phi 目標函數 |
 | `train_r14.sh`、`run_e8.sh` | 步驟 D：訓練模型 8–13、跑 4 種條件 |
+| `train_r26.sh`、`run_e8_r26.sh`、`e8_plot.py` | 步驟 D 延伸：訓練模型 14–25、跑 k = 9／12（`--fast`）、畫 k = 3～12 比較圖 |
 | `*_summarize.py`、`summarize.py` | 整理表格與圖 |
-| `train_extra_models.py` | 追加模型對、資料增強組 |
+| `train_extra_models.py` | 追加模型對、資料增強組；中斷後重跑會略過已訓練的切分。**已用過的 seed：2026、2027、2028**，新模型要換 seed |
 | `slide_figures.py` | 期中簡報圖 |
