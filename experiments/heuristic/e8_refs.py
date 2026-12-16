@@ -114,6 +114,8 @@ def main():
     parser.add_argument("--lambdas", type=float, nargs="+", default=list(LAMBDAS))
     parser.add_argument("--fast", action="store_true",
                         help="Query reference models only where they are OUT (same results, about 2x faster).")
+    parser.add_argument("--save_hist", action="store_true",
+                        help="Also save every [n, B] score history to histories_seed{seed}.npz (for readout studies).")
     parser.add_argument("--out", required=True)
     args = parser.parse_args()
 
@@ -145,6 +147,7 @@ def main():
         tu_src, tu_in, tu_low, tu_high = make_ranges(memberships[paired], ev_src, args.n_per_class, spec, rng)
         dev = lambda t, s: t[s].to(device)
         results = {}
+        hist = {"ev_in": ev_in, "tu_in": tu_in, "ev_src": ev_src, "tu_src": tu_src}
 
         for level in args.levels:
             refs = [m for pair in pairs[:level] for m in pair]
@@ -164,6 +167,7 @@ def main():
             b1_tu = run_strategy("random", rmia_obj(pseudo, tu_src, tu_low, tu_high), len(tu_src), budget,
                                  seed * 7919 + 1, {})
             res["B1_random_rmia"] = readout_metrics(b1_ev, b1_tu, ev_in, tu_in)
+            hist[f"k{level}_B1_ev"], hist[f"k{level}_B1_tu"] = b1_ev, b1_tu
 
             # ---- phi objective, scale c as in step B
             probe = Objective(models, paired, refs, memberships, spec, dev(images, tu_src),
@@ -187,6 +191,7 @@ def main():
                     assert ev_obj.target_queries == budget * len(ev_src), (name, lam)
                     tune_scores[lam] = float(tune_score(tu_hist, tu_in))
                     per_lam[str(lam)] = readout_metrics(ev_hist, tu_hist, ev_in, tu_in)
+                    hist[f"k{level}_{name}_l{lam:g}_ev"], hist[f"k{level}_{name}_l{lam:g}_tu"] = ev_hist, tu_hist
                 best_lam = max(tune_scores, key=tune_scores.get)
                 res[name] = {"lambda_tuned": best_lam, "tune_scores": tune_scores,
                              "selected": per_lam[str(best_lam)], "per_lambda": per_lam}
@@ -201,6 +206,9 @@ def main():
             print(line + f"  ({time.time() - start:.0f}s)", flush=True)
             results[str(level)] = res
 
+        if args.save_hist:
+            np.savez_compressed(os.path.join(args.out, f"histories_seed{seed}.npz"),
+                                **{k: v.astype(np.float32) if v.dtype.kind == "f" else v for k, v in hist.items()})
         with open(path, "w") as f:
             json.dump(results, f, indent=2)
     print("saved to", args.out)
