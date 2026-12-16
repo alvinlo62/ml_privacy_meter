@@ -16,7 +16,10 @@
 - 多項目標函數
 - 鄰域平均
 
-瓶頸是單次查詢的雜訊。唯一有起色的是**步驟 D：增加參考模型**。每張圖的 OUT 參考模型從 3 個加到 12 個後：無增強時「隨機抽樣＋phi」在兩種範圍都小贏論文方法（每個 seed 都贏）；有增強時 6 個之後就不再進步，仍略輸。
+瓶頸是單次查詢的雜訊。有起色的有兩個：
+
+- **步驟 D：增加參考模型**。每張圖的 OUT 參考模型從 3 個加到 12 個後，「隨機抽樣＋phi」從落後變成追平論文方法；10 個 seed 檢定只有無增強・大範圍顯著小贏（+0.007，p = 0.03）。
+- **步驟 E：換讀出方式**。查詢點不變，截尾平均換成軟性最大值，4 種條件都小幅進步（+0.0025，p = 0.006）。
 
 新實驗的目標，是在同一套評估流程下嘗試新方向。
 
@@ -140,7 +143,7 @@ tu_src, tu_in, tu_low, tu_high = make_ranges(memberships[paired], ev_src, n_per_
 1. **禁止在目標模型上選任何設定**。λ、k、截尾比例、(m, s)、搜尋超參數、offline_a，全部只能在 pseudo-target 的範圍（`tu_*`）上選。可以記錄「所有設定在目標模型上的結果」當消融，但**不能用它來挑最佳設定**。
 2. **查詢預算必須相等**。每個方法對每個範圍查目標模型剛好 B 次，並加上 `assert obj.target_queries == budget * n`。
 3. **只能使用 OUT 參考模型**。任何用到參考模型的計算，都要先排除訓練過該來源圖的模型。曾經因為沒排除，得到假的 AUC 0.71；排除後是 0.49–0.53。
-4. **範圍要用 `make_ranges` 與相同 seed（0, 1, 2）產生**，不要自己另外抽。
+4. **範圍要用 `make_ranges` 與相同 seed 產生**，不要自己另外抽。舊實驗用 seed 0、1、2；k = 12 已補到 0～9。**新實驗建議跑 10 個 seed**：seed 之間的標準差約 0.01，3 個 seed 判斷不了 0.01 以內的差距。
 5. **每個實驗都要在同一批範圍上重跑 B1**（論文方法：`run_strategy("random", RangeObjective(...))` 搭配 `readout_metrics(...)["trimmed"]`），並用它當比較基準。
 6. **不要只看 TPR@0.1% FPR 下結論**。只有 1000 個 OUT 範圍，0.1% 等於 1 個誤判。
 7. **小心 RMIA 的 1.0 天花板**。用 RMIA 分數取 max 時會大量平手，TPR@低 FPR 會失真。
@@ -218,7 +221,11 @@ tu_src, tu_in, tu_low, tu_high = make_ranges(memberships[paired], ev_src, n_per_
 | B1 論文方法 | 0.588 | 0.673 | 0.600 | 0.638 |
 | 隨機＋phi | 0.596 | 0.677 | 0.597 | 0.627 |
 
-詳細表格：`demo_cifar10/heuristic/e5_summary.md`、`e6_summary.md`、`e7_summary.md`、`demo_cifar10_r14/heuristic/e8_summary.md`、`demo_cifar10_r26/heuristic/e8_refs_table.md`（需要先取得結果檔）。
+上表只有 3 個 seed。k = 12 用 10 個 seed 的配對檢定（隨機＋phi 減 B1）：無增強・大 +0.007（p = 0.03），其他三種條件約 0（p > 0.5）。見 `e9_seeds_summary.md`。
+
+**步驟 E**：B1 的查詢點不變，讀出從截尾平均換成軟性最大值，4 種條件 +0.004、+0.001、+0.001、+0.003（合併 p = 0.006）。見 `e10_readout_summary.md`。
+
+詳細表格：`demo_cifar10/heuristic/e5_summary.md`、`e6_summary.md`、`e7_summary.md`、`demo_cifar10_r14/heuristic/e8_summary.md`、`demo_cifar10_r26/heuristic/e8_refs_table.md`、`e9_seeds_summary.md`、`e10_readout_summary.md`（需要先取得結果檔）。
 
 ---
 
@@ -234,9 +241,11 @@ tu_src, tu_in, tu_low, tu_high = make_ranges(memberships[paired], ev_src, n_per_
 | `e5_signals.py` | 步驟 A：比較多種分數 |
 | `e6_objective.py` | 步驟 B：phi − λσ 目標函數；`PhiLCBObjective`、`readout_metrics`、`tune_score` |
 | `e7_neighborhood.py` | 步驟 C：鄰域平均；`NeighborhoodObjective` |
-| `e8_refs.py` | 步驟 D：用前 k 對參考模型（k 個 OUT 參考模型）重跑 B1 與 phi 目標函數 |
+| `e8_refs.py` | 步驟 D：用前 k 對參考模型（k 個 OUT 參考模型）重跑 B1 與 phi 目標函數。`--fast` 快約 1.9 倍；`--save_hist` 存下每個範圍的分數紀錄 |
 | `train_r14.sh`、`run_e8.sh` | 步驟 D：訓練模型 8–13、跑 4 種條件 |
 | `train_r26.sh`、`run_e8_r26.sh`、`e8_plot.py` | 步驟 D 延伸：訓練模型 14–25、跑 k = 9／12（`--fast`）、畫 k = 3～12 比較圖 |
+| `run_e9_seeds.sh`、`e9_summarize.py` | k = 12 補跑 seed 3～9，10 個 seed 配對檢定 |
+| `e10_readout.py` | 步驟 E：在存下的分數紀錄上比較讀出方式（只用 CPU） |
 | `*_summarize.py`、`summarize.py` | 整理表格與圖 |
 | `train_extra_models.py` | 追加模型對、資料增強組；中斷後重跑會略過已訓練的切分。**已用過的 seed：2026、2027、2028**，新模型要換 seed |
 | `slide_figures.py` | 期中簡報圖 |
